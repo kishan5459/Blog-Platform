@@ -1,70 +1,84 @@
-<h1 align="center">📝 Blog API - TypeScript, Express & MongoDB 📝</h1>
+# Bitblog: Full-Stack Blog Platform
 
-<p align="left" style="font-size:small"><i>[Public version of <code>mern-projects/blog_api</code>]</i></p>
+A blog platform with a public site and an admin dashboard. Anyone can read, registered users can like and comment, and admins write and manage posts.
 
-Check out the live API: [https://blog-api-taer.onrender.com](https://blog-api-taer.onrender.com)
+## Features
 
----
+- **Public site:** home page, paginated blog list, article pages, likes, comments, newsletter form, light and dark theme
+- **Admin dashboard:** totals, rich text editor, drafts and publishing, comment and user management
+- **Accounts:** registration, login, profile settings, password change, account deletion
 
-## Overview
+## Tech stack
 
-Blog API is a **secure, scalable, and high-performance RESTful API** built with **TypeScript, Express, and MongoDB**.  
-It provides full **CRUD operations for blogs**, **user authentication**, and **role-based access control** for admins and regular users.  
+| Part | Tools |
+| --- | --- |
+| Frontend | React, TypeScript, Vite, Tailwind CSS, TanStack Query, Tiptap |
+| Backend | Node.js, Express, TypeScript, Mongoose |
+| Data | MongoDB, Redis (cache), local disk or S3 for images |
+| Tests | Vitest, Supertest, Testing Library |
+| Containers | Multi-stage Docker builds, non-root, read-only file system |
 
-Frontend with ReactJS for this api is in progress.
+## Architecture
 
-> ⚠️ **Note:** This API is deployed on Render's free tier. The server may take some time to start if it has been inactive, so the first request after inactivity may be slightly delayed.
+```
+Browser --> NGINX (React build)
+              |-- /api, /uploads --> Express API --> MongoDB
+                                         |--> Redis (cache, optional)
+                                         |--> disk or S3 (images)
+```
 
----
+## Run it
 
-## Highlights
+```bash
+docker compose up -d --build --wait
+docker compose run --rm seed
+```
 
-- 🔐 **User Authentication & Authorization**
-  - JWT-based authentication
-  - Password hashing with bcrypt
-  - Role-based access control (admin & user)
-  - Cookie-based session handling for refresh tokens
+Open http://localhost:8080. The local demo admin is `admin@example.com` with the password `demo-password`.
 
-- 📝 **Blog Management**
-  - CRUD operations for blogs
-  - Draft and published statuses
-  - Slug-based fetching
-  - Commenting and liking system
+### Development
 
-- 🗂️ **Media & File Uploads**
-  - Image uploads with Multer
-  - Cloudinary integration for optimized media storage
+```bash
+cd backend && cp .env.example .env && npm ci && npm run dev    # http://localhost:3000
+cd frontend && npm ci && npm run dev                           # http://localhost:5173
+```
 
-- 🛡️ **Security & Validation**
-  - Helmet for securing HTTP headers
-  - CORS for cross-origin requests
-  - Express-rate-limit to prevent abuse
-  - Input sanitization with express-validator & DOMPurify
+## Tests
 
-- ⚡ **Performance & Scalability**
-  - Redis caching (ioredis) for faster responses
-  - Data compression with compression middleware
-  - Efficient query handling with Mongoose
-  - Async/await with Express v5 middleware
+```bash
+docker compose -f docker-compose.test.yml up -d --wait
+cd backend && npm run test:coverage
+cd frontend && npm run test:coverage
+```
 
-- 🧰 **Logging & Monitoring**
-  - Request and error logging using Winston
-  - integration with Telemetry(formerly Logtail) for centralized logs
+The backend tests use a real MongoDB and Redis. Both suites fail below 80% line coverage.
 
-- 🔧 **Environment & Config**
-  - Configuration management with dotenv
-  - Easily switch between development, staging, and production
+## Security
 
----
+- Access token in memory, refresh token in an `HttpOnly`, `SameSite=Strict` cookie that is revoked on logout
+- Roles are checked in the database on every request, and only listed emails can register as admin
+- Article HTML is sanitized on the server and again in the browser
+- Uploads are checked by content, stored under random names and limited to 2 MB
+- Rate limits, security headers and a Content Security Policy
 
-## Tech Stack
+## API
 
-- **Backend:** Node.js, Express, TypeScript, MongoDB, Redis
-- **Authentication:** JWT, bcrypt
-- **File Storage:** Multer + Cloudinary
-- **Validation & Security:** express-validator, DOMPurify, Helmet, CORS
-- **Logging:** Winston, Telemetry(Logtail)
-- **Caching:** Redis (ioredis)
-- **Middleware:** Compression, Async Express Handlers
+All routes start with `/api/v1`.
 
----
+| Route | Methods | Access |
+| --- | --- | --- |
+| `/auth/register`, `/auth/login`, `/auth/refresh-token`, `/auth/logout` | POST | public |
+| `/blogs`, `/blogs/:slug`, `/blogs/user/:userId` | GET | public (drafts: admin) |
+| `/blogs`, `/blogs/:slug`, `/blogs/:blogId` | POST, PUT, DELETE | admin |
+| `/comments/blog/:slug` | GET | public |
+| `/comments/blog/:blogId`, `/comments/:commentId` | POST, DELETE | user (delete: owner or admin) |
+| `/likes`, `/likes/blog/:id`, `/likes/comment/:id` | GET, POST, DELETE | user |
+| `/users/current` | GET, PUT, DELETE | user |
+| `/users`, `/users/:userId`, `/comments` | GET, DELETE | admin |
+| `/newsletter` | POST | public |
+
+Probes: `/api/health` (process is alive) and `/api/ready` (database is connected).
+
+## Credits
+
+The visual design, theme and logo follow the Bitblog tutorial by [codewithsadee](https://github.com/codewithsadee) (Apache-2.0).
