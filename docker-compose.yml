@@ -1,0 +1,69 @@
+# The full app on http://localhost:8080, with its own MongoDB and Redis.
+#   docker compose up -d --build --wait
+#   docker compose run --rm seed        # demo posts: admin@example.com / demo-password
+name: blog
+
+x-backend: &backend
+  build: ./backend
+  image: blog-backend
+  environment: &backend-env
+    NODE_ENV: production
+    COOKIE_SECURE: "false"              # plain HTTP on localhost
+    MONGO_URI: mongodb://mongo:27017
+    REDIS_URL: redis://redis:6379
+    JWT_ACCESS_SECRET: local-only-access-secret
+    JWT_REFRESH_SECRET: local-only-refresh-secret
+    ADMIN_EMAILS: admin@example.com
+  volumes: [uploads:/app/uploads]
+  depends_on:
+    mongo: { condition: service_healthy }
+    redis: { condition: service_healthy }
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  frontend:
+    build: ./frontend
+    image: blog-frontend
+    ports: ["127.0.0.1:8080:8080"]
+    volumes: ["./frontend/nginx/compose-proxy.conf:/etc/nginx/proxy/api.conf:ro"]
+    depends_on:
+      backend: { condition: service_healthy }
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  backend:
+    <<: *backend
+
+  seed:
+    <<: *backend
+    profiles: [seed]
+    command: [dist/seed.js]
+    environment:
+      <<: *backend-env
+      SEED_ADMIN_EMAIL: admin@example.com
+      SEED_PASSWORD: demo-password
+
+  mongo:
+    image: mongo:7
+    volumes: [mongo-data:/data/db]
+    healthcheck:
+      test: [CMD, mongosh, --quiet, --eval, "db.adminCommand('ping').ok"]
+      interval: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: [redis-server, --save, "", --maxmemory, 64mb, --maxmemory-policy, allkeys-lru]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      retries: 20
+
+volumes:
+  mongo-data:
+  uploads:

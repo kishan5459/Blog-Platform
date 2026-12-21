@@ -1,0 +1,227 @@
+name: CI
+
+# Every change goes through the gates. On main, the images that passed the scan are pushed to
+# GHCR and their tag is written to Git. Argo CD deploys from there: CI never touches the cluster.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: "22"
+
+jobs:
+  gitleaks:
+    name: Secrets scan (Gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  test:
+    name: Test and build (${{ matrix.app }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [backend, frontend]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: ${{ matrix.app }}/package-lock.json
+      - name: Start MongoDB and Redis
+        if: matrix.app == 'backend'
+        run: docker compose -f docker-compose.test.yml up -d --wait
+      - name: Install, audit, type check, test with coverage, build
+        working-directory: ${{ matrix.app }}
+        run: |
+          npm ci --ignore-scripts
+          npm audit --audit-level=high
+          npm run typecheck
+          npm run test:coverage
+          npm run build
+      - name: Make the coverage paths relative to the repository
+        run: sed -i 's#^SF:#SF:${{ matrix.app }}/#' ${{ matrix.app }}/coverage/lcov.info
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-${{ matrix.app }}
+          path: ${{ matrix.app }}/coverage/lcov.info
+          retention-days: 7
+
+  # Needs SONAR_TOKEN (secret) and SONAR_PROJECT_KEY, SONAR_ORGANIZATION (variables).
+  # Skipped for pull requests from forks, which cannot read secrets.
+  sonarcloud:
+    name: Code scan (SonarCloud)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: test
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # full history for new-code detection
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-backend
+          path: backend/coverage
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-frontend
+          path: frontend/coverage
+      - uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: https://sonarcloud.io
+        with:
+          args: >
+            -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
+            -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
+            -Dsonar.qualitygate.wait=true
+
+  # Lint, build and scan. The scanned image is kept, so the release pushes exactly what was checked.
+  image:
+    name: Image build and scan (${{ matrix.app }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [backend, frontend]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Dockerfile lint (Hadolint)
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: ${{ matrix.app }}/Dockerfile
+      - name: Build
+        run: docker build --pull -t "blog-${{ matrix.app }}:${{ github.sha }}" "${{ matrix.app }}"
+      - name: Vulnerability scan (Trivy, fails on HIGH or CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: blog-${{ matrix.app }}:${{ github.sha }}
+          format: table
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+      - name: Save the scanned image
+        if: github.ref == 'refs/heads/main'
+        run: docker save "blog-${{ matrix.app }}:${{ github.sha }}" | gzip > image.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: image-${{ matrix.app }}
+          path: image.tar.gz
+          retention-days: 1
+
+  # Terraform and Kubernetes files. Accepted exceptions are inline, each with a reason.
+  iac:
+    name: Terraform and Helm checks (Checkov)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: "~1.16"
+      - name: Terraform format and validate
+        run: |
+          terraform fmt -check -recursive infra
+          terraform -chdir=infra init -backend=false -input=false
+          terraform -chdir=infra validate
+      - name: Shell script lint
+        run: shellcheck infra/scripts/*.sh
+      - name: Render the Helm chart
+        run: |
+          helm lint deploy/charts/blog --set image.tag=ci
+          mkdir rendered
+          helm template blog deploy/charts/blog --namespace blog \
+            -f deploy/charts/blog/values-prod.yaml --set image.tag=ci > rendered/blog.yaml
+      - name: Checkov 3.4.15
+        run: >
+          docker run --rm -v "$PWD:/repo" -w /repo
+          bridgecrew/checkov:3.4.15@sha256:acd111fb24e3d81856817aa2fbd113f39f0d40fcc895fb7670e5421731a053bc
+          --config-file .checkov.yaml -d infra -d rendered
+
+  # Single check for branch protection
+  ci-passed:
+    name: CI passed
+    runs-on: ubuntu-latest
+    if: always()
+    needs: [gitleaks, test, sonarcloud, image, iac]
+    steps:
+      - name: Fail if any gate failed or was cancelled
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          case "$RESULTS" in *failure*|*cancelled*) exit 1 ;; esac
+
+  release:
+    name: Release (push images, update the tag in Git)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: ci-passed
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write # commit the new tag
+      packages: write # push to GHCR
+    env:
+      REGISTRY: ghcr.io/${{ github.repository_owner }}
+      TAG: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: image-*
+          path: images
+      - name: Push the scanned images
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for app in backend frontend; do
+            docker load -i "images/image-$app/image.tar.gz"
+            docker tag "blog-$app:$TAG" "$REGISTRY/blog-$app:$TAG"
+            docker push "$REGISTRY/blog-$app:$TAG"
+          done
+          docker logout ghcr.io
+      # A push made with GITHUB_TOKEN does not start another run
+      - name: Update the Helm image tag
+        run: |
+          sed -i -E "s|^(  tag: ).*|\1\"$TAG\" # set by CI on every merge to main|" deploy/charts/blog/values-prod.yaml
+          grep -q "$TAG" deploy/charts/blog/values-prod.yaml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore(deploy): release ${TAG::7}"
+          git pull --rebase origin main
+          git push origin HEAD:main

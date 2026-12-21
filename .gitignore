@@ -135,3 +135,15 @@ dist
 .yarn/build-state.yml
 .yarn/install-state.gz
 .pnp.*
+
+# Uploaded images (local storage driver)
+uploads/
+
+# Terraform
+.terraform/
+*.tfstate*
+*.tfvars
+!*.tfvars.example
+tfplan*
+backend.hcl
+*_override.tf
