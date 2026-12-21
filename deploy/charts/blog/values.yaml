@@ -1,0 +1,37 @@
+# Defaults. values-prod.yaml holds what differs on the server, including the image tag set by CI.
+image:
+  registry: ghcr.io/kishan5459
+  tag: ""                       # required: commit SHA
+  pullSecret: ghcr-pull         # created on the server, never in Git
+
+host: blog.example.com
+
+tls:
+  # letsencrypt, or selfSigned for local tests
+  issuer: letsencrypt
+  acmeServer: https://acme-v02.api.letsencrypt.org/directory
+
+# Secret with MONGO_URI, REDIS_URL, JWT_ACCESS_SECRET, JWT_REFRESH_SECRET and ADMIN_EMAILS
+existingSecret: blog-secrets
+
+backend:
+  replicas: 2
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 384Mi }
+  uploads:
+    size: 1Gi
+
+frontend:
+  replicas: 2
+  resources:
+    requests: { cpu: 10m, memory: 16Mi }
+    limits: { memory: 64Mi }
+
+# Adds the demo posts to an empty database. Needs a Secret with SEED_ADMIN_EMAIL and SEED_PASSWORD.
+seed:
+  enabled: false
+  existingSecret: blog-seed
+
+# Namespace of the ingress controller, the only one allowed to reach the pods
+ingressNamespace: nginx-ingress

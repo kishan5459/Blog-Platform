@@ -1,0 +1,5 @@
+image:
+  tag: "" # set by CI on every merge to main
+host: blog.deplot.me
+seed:
+  enabled: true

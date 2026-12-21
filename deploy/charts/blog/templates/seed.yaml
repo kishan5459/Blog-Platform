@@ -1,0 +1,44 @@
+{{- if .Values.seed.enabled }}
+# Runs after each sync and does nothing when the database already has posts
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: blog-seed
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "blog.labels" (list . "seed") | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels: {{- include "blog.labels" (list . "seed") | nindent 8 }}
+    spec:
+      {{- include "blog.podDefaults" . | nindent 6 }}
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: seed
+          image: {{ include "blog.image" (list . "backend") }}
+          args: [dist/seed.js]
+          envFrom:
+            - configMapRef: { name: blog-backend }
+            - secretRef: { name: {{ .Values.existingSecret }} }
+            - secretRef: { name: {{ .Values.seed.existingSecret }} }
+          resources: {{- toYaml .Values.backend.resources | nindent 12 }}
+          securityContext: {{- include "blog.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            - { name: uploads, mountPath: /data/uploads }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: uploads
+          persistentVolumeClaim: { claimName: blog-uploads }
+        - name: tmp
+          emptyDir: {}
+{{- end }}

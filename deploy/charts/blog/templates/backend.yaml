@@ -1,0 +1,92 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: blog-backend
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "blog.labels" (list . "backend") | nindent 4 }}
+data:
+  NODE_ENV: production
+  STORAGE_DRIVER: local
+  UPLOAD_DIR: /data/uploads
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: blog-uploads
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "blog.labels" (list . "backend") | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce] # one node, so both pods can share it
+  resources:
+    requests:
+      storage: {{ .Values.backend.uploads.size }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: blog-backend
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "blog.labels" (list . "backend") | nindent 4 }}
+spec:
+  replicas: {{ .Values.backend.replicas }}
+  revisionHistoryLimit: 3
+  strategy:
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels: {{- include "blog.selector" (list . "backend") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "blog.labels" (list . "backend") | nindent 8 }}
+      annotations:
+        # Restart the pods when the settings change
+        checksum/config: {{ .Values.backend | toJson | sha256sum }}
+    spec:
+      {{- include "blog.podDefaults" . | nindent 6 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: backend
+          image: {{ include "blog.image" (list . "backend") }}
+          ports:
+            - { name: http, containerPort: 3000 }
+          envFrom:
+            - configMapRef: { name: blog-backend }
+            - secretRef: { name: {{ .Values.existingSecret }} }
+          startupProbe:
+            httpGet: { path: /api/ready, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: { path: /api/ready, port: http }
+            periodSeconds: 5
+          livenessProbe: # does not check the database: a restart would not fix it
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 10
+          lifecycle:
+            preStop: # let the ingress stop sending traffic first
+              sleep: { seconds: 5 }
+          resources: {{- toYaml .Values.backend.resources | nindent 12 }}
+          securityContext: {{- include "blog.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            - { name: uploads, mountPath: /data/uploads }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: uploads
+          persistentVolumeClaim: { claimName: blog-uploads }
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: blog-backend
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "blog.labels" (list . "backend") | nindent 4 }}
+spec:
+  selector: {{- include "blog.selector" (list . "backend") | nindent 4 }}
+  ports:
+    - { name: http, port: 80, targetPort: http }
