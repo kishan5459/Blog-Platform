@@ -1,0 +1,44 @@
+#!/bin/bash
+# First boot: install k3s, create the secrets, hand over to Argo CD. Log: /var/log/cloud-init-output.log
+set -euo pipefail
+
+# Safety net: shutting down terminates the server
+shutdown -h +${max_minutes}
+
+# k3s installs whatever is in this folder and retries until it works
+MANIFESTS=/var/lib/rancher/k3s/server/manifests
+mkdir -p "$MANIFESTS"
+cat > "$MANIFESTS/argocd.yaml" <<'YAML'
+${argocd_chart}
+YAML
+cat > "$MANIFESTS/root-app.yaml" <<'YAML'
+${root_app}
+YAML
+
+# The install script checks the download against the release checksums
+curl -sfL --retry 5 "https://raw.githubusercontent.com/k3s-io/k3s/${k3s_version}/install.sh" |
+  INSTALL_K3S_VERSION="${k3s_version}" INSTALL_K3S_SKIP_SELINUX_RPM=true \
+  sh -s - server --disable traefik --secrets-encryption --write-kubeconfig-mode 600
+
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+until kubectl get --raw /readyz >/dev/null 2>&1; do sleep 2; done
+until kubectl -n default get serviceaccount default >/dev/null 2>&1; do sleep 2; done
+
+# Copy the secrets from Parameter Store into Kubernetes through files in memory
+umask 077
+DIR=$(mktemp -d -p /dev/shm)
+trap 'rm -rf "$DIR"' EXIT
+aws ssm get-parameters-by-path --region "${region}" --path "${ssm_path}" --with-decryption \
+  --query 'Parameters[].[Name,Value]' --output text |
+  while IFS=$'\t' read -r name value; do printf '%s' "$value" > "$DIR/$${name##*/}"; done
+
+kubectl create namespace blog
+kubectl -n blog create secret generic blog-secrets \
+  --from-file="$DIR/MONGO_URI" --from-file="$DIR/MONGO_DB_NAME" --from-file="$DIR/REDIS_URL" \
+  --from-file="$DIR/JWT_ACCESS_SECRET" --from-file="$DIR/JWT_REFRESH_SECRET" --from-file="$DIR/ADMIN_EMAILS"
+kubectl -n blog create secret generic blog-seed \
+  --from-file=SEED_ADMIN_EMAIL="$DIR/ADMIN_EMAILS" --from-file="$DIR/SEED_PASSWORD"
+kubectl -n blog create secret docker-registry ghcr-pull --docker-server=ghcr.io \
+  --docker-username="$(cat "$DIR/GHCR_USERNAME")" --docker-password="$(cat "$DIR/GHCR_TOKEN")"
+
+echo "Server is ready, Argo CD installs the rest"

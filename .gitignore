@@ -138,3 +138,12 @@ dist
 
 # Uploaded images (local storage driver)
 uploads/
+
+# Terraform
+.terraform/
+*.tfstate*
+*.tfvars
+!*.tfvars.example
+tfplan*
+backend.hcl
+*_override.tf
