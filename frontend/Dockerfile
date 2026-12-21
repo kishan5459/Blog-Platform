@@ -13,7 +13,7 @@ FROM nginxinc/nginx-unprivileged:alpine
 LABEL org.opencontainers.image.title="blog-frontend" \
       org.opencontainers.image.source="https://github.com/kishan5459/blog-platform"
 # Take security fixes that are newer than the base image
-USER root
+USER 0
 RUN apk upgrade --no-cache
 
 COPY nginx/default.conf /etc/nginx/conf.d/default.conf
