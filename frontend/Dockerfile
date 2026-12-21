@@ -11,7 +11,7 @@ RUN npm run build
 # Stage 2: NGINX as a non-root user, on port 8080
 FROM nginxinc/nginx-unprivileged:alpine
 LABEL org.opencontainers.image.title="blog-frontend" \
-      org.opencontainers.image.source="https://github.com/kishan5459/Blog-API"
+      org.opencontainers.image.source="https://github.com/kishan5459/blog-platform"
 # Take security fixes that are newer than the base image
 USER root
 RUN apk upgrade --no-cache

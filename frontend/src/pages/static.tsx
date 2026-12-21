@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 
 import type { ReactNode } from 'react';
 
-const REPO = 'https://github.com/kishan5459/Blog-API';
+const REPO = 'https://github.com/kishan5459/blog-platform';
 
 const Text = ({ title, children }: { title: string; children: ReactNode }) => (
   <article className='section container max-w-3xl!'>

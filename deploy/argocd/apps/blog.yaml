@@ -6,7 +6,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/kishan5459/Blog-API.git
+    repoURL: https://github.com/kishan5459/blog-platform.git
     targetRevision: main
     path: deploy/charts/blog
     helm:
