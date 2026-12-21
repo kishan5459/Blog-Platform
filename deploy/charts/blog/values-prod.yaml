@@ -1,5 +1,5 @@
 image:
-  tag: "a6722fa73ad9078ea72365bb9ca939469fd458fb" # set by CI on every merge to main
+  tag: "a0ee692ddc8ea20268304a316df1125bfe5e0f52" # set by CI on every merge to main
 host: blog.deplot.me
 seed:
   enabled: true
