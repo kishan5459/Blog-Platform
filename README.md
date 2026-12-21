@@ -53,6 +53,39 @@ cd frontend && npm run test:coverage
 
 The backend tests use a real MongoDB and Redis. Both suites fail below 80% line coverage.
 
+## Deployment (GitOps)
+
+```
+Pull request --> GitHub Actions: tests, coverage, security scans
+Merge to main --> scanned images pushed to GHCR (private)
+              --> image tag committed to deploy/charts/blog/values-prod.yaml
+Argo CD sees the commit --> Helm --> k3s on EC2 --> NGINX Ingress (HTTPS)
+```
+
+- **Infrastructure:** Terraform creates one EC2 server with k3s, a single-node Kubernetes. State is in S3 with locking.
+- **GitOps:** Argo CD installs everything in the cluster from `deploy/argocd/apps` with automated sync, prune and self-heal. CI has no access to the cluster or to AWS.
+- **Traffic:** F5 NGINX Ingress Controller, with Let's Encrypt certificates from cert-manager.
+- **Secrets:** kept in SSM Parameter Store, copied into Kubernetes on first boot, never in Git. The registry is private, so pods use an image pull secret.
+- **Access:** no SSH and no public Kubernetes API or Argo CD. Administration goes through AWS Session Manager.
+- **Pods:** non-root, read-only file system, no capabilities, network policy, health probes and rolling updates.
+- **Cost control:** the server terminates itself after a set number of hours (`max_hours`).
+
+| Gate | Checks |
+| --- | --- |
+| Vitest | Tests with a coverage limit, for both apps |
+| Gitleaks | Secrets in the full Git history |
+| SonarCloud | Code quality and coverage gate |
+| npm audit | Vulnerable dependencies |
+| Hadolint | Dockerfiles |
+| Trivy | Image vulnerabilities, HIGH and CRITICAL fail |
+| Checkov | Terraform and the rendered Helm chart |
+
+| Folder | Content |
+| --- | --- |
+| `infra/` | Terraform and the first-boot script |
+| `deploy/charts/blog/` | Helm chart of the app |
+| `deploy/argocd/` | Argo CD applications |
+
 ## Security
 
 - Access token in memory, refresh token in an `HttpOnly`, `SameSite=Strict` cookie that is revoked on logout
