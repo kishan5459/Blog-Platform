@@ -10,8 +10,10 @@ RUN npm run build
 
 # Stage 2: NGINX as a non-root user, on port 8080
 FROM nginxinc/nginx-unprivileged:alpine
+# Empty "source": replaces the NGINX link of the base image. A link to this public repository
+# would make the image public.
 LABEL org.opencontainers.image.title="blog-frontend" \
-      org.opencontainers.image.source="https://github.com/kishan5459/blog-platform"
+      org.opencontainers.image.source=""
 # Take security fixes that are newer than the base image
 USER 0
 RUN apk upgrade --no-cache
