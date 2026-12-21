@@ -11,9 +11,10 @@ export const genSlug = (title: string): string => {
     .normalize('NFKD')
     .replace(/\p{M}/gu, '') // é becomes e
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
     .slice(0, 80)
-    .replace(/^-+|-+$/g, '');
+    .split(/[^a-z0-9]/)
+    .filter(Boolean)
+    .join('-');
 
   return `${base || 'post'}-${randomId(3)}`;
 };

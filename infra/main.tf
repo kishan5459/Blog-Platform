@@ -146,7 +146,7 @@ resource "aws_instance" "server" {
   instance_type                        = var.instance_type
   subnet_id                            = aws_subnet.public.id
   vpc_security_group_ids               = [aws_security_group.server.id]
-  associate_public_ip_address          = true
+  associate_public_ip_address          = true # NOSONAR: public web server, only ports 80 and 443 are open
   iam_instance_profile                 = aws_iam_instance_profile.server.name
   ebs_optimized                        = true
   instance_initiated_shutdown_behavior = "terminate" # used by the max_hours timer

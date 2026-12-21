@@ -19,7 +19,7 @@ export default defineConfig({
       AUTH_RATE_LIMIT: '1000',
       RATE_LIMIT_PER_MINUTE: '10000',
       STORAGE_DRIVER: 'local',
-      UPLOAD_DIR: '/tmp/blog-test-uploads',
+      UPLOAD_DIR: 'test/uploads',
       LOGTAIL_SOURCE_TOKEN: '',
       LOGTAIL_INGESTING_HOST: '',
     },

@@ -64,7 +64,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     setSessionEndHandler(endSession);
     if (localStorage.getItem(HINT) === null) return;
 
-    refreshSession()
+    void refreshSession()
       .then(async (ok) => {
         if (ok) await reload();
         else endSession();
