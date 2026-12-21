@@ -1,0 +1,13 @@
+# Argo CD chart values: one small server, so the optional parts are off
+dex: { enabled: false }
+notifications: { enabled: false }
+applicationSet: { replicas: 0 }
+configs:
+  params:
+    server.insecure: true # reached only through an SSM tunnel, never exposed
+  cm:
+    timeout.reconciliation: 60s # look for new commits every minute
+server:
+  service:
+    type: NodePort
+    nodePortHttp: 30080

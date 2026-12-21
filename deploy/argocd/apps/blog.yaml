@@ -1,0 +1,32 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: blog
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/kishan5459/Blog-API.git
+    targetRevision: main
+    path: deploy/charts/blog
+    helm:
+      valueFiles: [values.yaml, values-prod.yaml]
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: blog
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions:
+      - CreateNamespace=true
+      - SkipDryRunOnMissingResource=true
+    # The first sync can start before cert-manager and NGINX are ready
+    retry:
+      limit: 20
+      backoff: { duration: 10s, factor: 2, maxDuration: 1m }
+  # cert-manager adds a temporary path to the Ingress while it proves the domain
+  ignoreDifferences:
+    - group: networking.k8s.io
+      kind: Ingress
+      name: blog
+      jqPathExpressions:
+        - .spec.rules[].http.paths[] | select(.path | startswith("/.well-known/acme-challenge"))
