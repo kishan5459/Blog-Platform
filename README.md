@@ -160,7 +160,3 @@ All routes start with `/api/v1`.
 | `/newsletter` | POST | public |
 
 Probes: `/api/health` (process is alive) and `/api/ready` (database is connected).
-
-## Credits
-
-The visual design, theme and logo follow the Bitblog tutorial by [codewithsadee](https://github.com/codewithsadee) (Apache-2.0).
