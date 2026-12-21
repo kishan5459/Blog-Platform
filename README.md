@@ -66,6 +66,7 @@ Argo CD sees the commit --> Helm --> k3s on EC2 --> NGINX Ingress (HTTPS)
 - **GitOps:** Argo CD installs everything in the cluster from `deploy/argocd/apps` with automated sync, prune and self-heal. CI has no access to the cluster or to AWS.
 - **Traffic:** F5 NGINX Ingress Controller, with Let's Encrypt certificates from cert-manager.
 - **Secrets:** kept in SSM Parameter Store, copied into Kubernetes on first boot, never in Git. The registry is private, so pods use an image pull secret.
+- **Private images:** a package created by a public repository's workflow is public, so both packages were created once by hand and this repository was given write access. CI fails if they are ever public.
 - **Access:** no SSH and no public Kubernetes API or Argo CD. Administration goes through AWS Session Manager.
 - **Pods:** non-root, read-only file system, no capabilities, network policy, health probes and rolling updates.
 - **Cost control:** the server terminates itself after a set number of hours (`max_hours`).

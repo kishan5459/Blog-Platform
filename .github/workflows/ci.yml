@@ -212,9 +212,18 @@ jobs:
           for app in backend frontend; do
             docker load -i "images/image-$app/image.tar.gz"
             docker tag "blog-$app:$TAG" "$REGISTRY/blog-$app:$TAG"
-            docker push "$REGISTRY/blog-$app:$TAG"
+            docker push "$REGISTRY/blog-$app:$TAG" ||
+              { sleep 15; docker push "$REGISTRY/blog-$app:$TAG"; } # the registry sometimes refuses once
           done
           docker logout ghcr.io
+      # GHCR gives an anonymous pull token only for public packages
+      - name: Check that the images are private
+        run: |
+          for app in backend frontend; do
+            if curl -sf -o /dev/null "https://ghcr.io/token?scope=repository:$GITHUB_REPOSITORY_OWNER/blog-$app:pull"; then
+              echo "::error::blog-$app is public, see the README"; exit 1
+            fi
+          done
       # A push made with GITHUB_TOKEN does not start another run
       - name: Update the Helm image tag
         run: |

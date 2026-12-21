@@ -21,8 +21,8 @@ RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
 
 # Stage 3: distroless runtime (no shell or package manager, non-root)
 FROM gcr.io/distroless/nodejs22-debian13:nonroot
-LABEL org.opencontainers.image.title="blog-backend" \
-      org.opencontainers.image.source="https://github.com/kishan5459/blog-platform"
+# No "source" label: it would link the image to this public repository and make it public
+LABEL org.opencontainers.image.title="blog-backend"
 ENV NODE_ENV=production
 WORKDIR /app
 
