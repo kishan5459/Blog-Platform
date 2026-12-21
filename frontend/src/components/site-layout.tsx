@@ -118,7 +118,7 @@ export const SiteLayout = () => (
     </main>
     <footer className='border-t'>
       <div className='text-muted-foreground container flex flex-wrap justify-between gap-x-6 gap-y-2 py-6 text-sm'>
-        <p>© {new Date().getFullYear()} Bitblog</p>
+        <p>© {new Date().getFullYear()} Bitblog, deployed with Argo CD</p>
         <nav
           aria-label='Legal'
           className='flex gap-4'
